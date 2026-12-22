@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   p:
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 10
     steps:
       - run: sw_vers && uname -m && echo OK
