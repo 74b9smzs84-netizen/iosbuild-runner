@@ -1,0 +1,148 @@
+name: ios-build
+
+# 公开仓库的空壳跑分机：只存放流程代码，游戏工程通过 secret 里的令牌从私有仓库拉取。
+# 产物 ipa 回传到私有仓库 Release v3-ios，本仓库不留任何游戏内容。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UNITY_VERSION: 2022.3.62f3
+  PRIV: 74b9smzs84-netizen/hshwkxsb-iosyz
+
+jobs:
+  ios:
+    runs-on: macos-13
+    timeout-minutes: 240
+    steps:
+      - name: 00 环境与清盘
+        run: |
+          df -h /
+          sw_vers
+          xcodebuild -version
+          DEF=$(xcode-select -p | cut -d/ -f2-3)
+          for d in /Applications/Xcode*.app; do
+            [ "$(basename "$d")" = "$(basename "$DEF")" ] && continue
+            echo "删除 $d"; sudo rm -rf "$d"
+          done
+          sudo rm -rf /Users/runner/Library/Android /usr/local/share/dotnet ~/.gradle ~/.nuget 2>/dev/null || true
+          sudo rm -rf /Applications/Unity* 2>/dev/null || true
+          df -h /
+
+      - name: 01 拉私有仓库源码（补丁脚本）
+        env:
+          PAT: ${{ secrets.PRIVATE_PAT }}
+        run: |
+          set -e
+          mkdir -p srcw && cd srcw
+          curl -sSL -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$PRIV/tarball/main" -o s.tgz
+          tar xzf s.tgz
+          SRC=$(ls -d */ | head -1)
+          echo "SRC=$SRC" >> $GITHUB_ENV
+          ls "$SRC" "$SRC/patches"
+
+      - name: 02 拉导出的工程分片
+        env:
+          PAT: ${{ secrets.PRIVATE_PAT }}
+        run: |
+          set -e
+          mkdir -p dl
+          AID=$(curl -s -H "Authorization: Bearer $PAT" "https://api.github.com/repos/$PRIV/releases/tags/v2-project" | jq -r '.assets[0].id')
+          echo "asset=$AID"
+          curl -sSL -H "Authorization: Bearer $PAT" -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$PRIV/releases/assets/$AID" -o dl/project.7z.001
+          ls -lh dl
+
+      - name: 03 解压并打补丁
+        run: |
+          set -e
+          which 7zz || brew install --quiet sevenzip
+          cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
+          du -sh dl/ExportedProject
+          python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
+          echo "m_EditorVersion: ${UNITY_VERSION}" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+          ls dl/ExportedProject/Assets/Editor
+
+      - name: 04 Unity 构建 iOS
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: dl/ExportedProject
+          targetPlatform: iOS
+          unityVersion: ${{ env.UNITY_VERSION }}
+          buildsPath: build
+          allowDirtyBuild: true
+          cacheUnityInstallationOnMac: false
+
+      - name: 05 看看产物
+        run: |
+          ls -la build || true
+          ls -la build/iOS | head -30 || true
+          du -sh build/* 2>/dev/null || true
+
+      - name: 06 xcodebuild 打未签名包
+        run: |
+          set -e
+          cd build/iOS
+          xcodebuild \
+            -project Unity-iPhone.xcodeproj \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/../app.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive | tail -30
+          ls -la ../app.xcarchive/Products/Applications
+
+      - name: 07 封装 ipa
+        run: |
+          set -e
+          APP=$(find build/app.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" || true
+          cd pkg && zip -qry ../HeiHuaShenHua-unsigned.ipa Payload
+          cd .. && ls -lh HeiHuaShenHua-unsigned.ipa
+          unzip -l HeiHuaShenHua-unsigned.ipa | head -5
+
+      - name: 08 回传到私有仓库 Release
+        if: always()
+        env:
+          PAT: ${{ secrets.PRIVATE_PAT }}
+        run: |
+          set -e
+          [ -f HeiHuaShenHua-unsigned.ipa ] || { echo "没有 ipa，跳过"; exit 0; }
+          RID=$(curl -s -H "Authorization: Bearer $PAT" "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" | jq -r '.id // empty')
+          if [ -z "$RID" ] || [ "$RID" = "null" ]; then
+            RID=$(curl -s -X POST -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$PRIV/releases" \
+              -d '{"tag_name":"v3-ios","name":"iOS 未签名包 v3","body":"cloud build"}' | jq -r '.id')
+          fi
+          echo "release id=$RID"
+          curl -sS -X POST -H "Authorization: Bearer $PAT" -H "Content-Type: application/octet-stream" \
+            --data-binary @HeiHuaShenHua-unsigned.ipa \
+            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=HeiHuaShenHua-unsigned.ipa" | jq -r '.name // .message'
+          echo "已回传"
+
+      - name: 09 失败留日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            dl/ExportedProject/Logs/
+            build/iOS/*.log
+          if-no-files-found: warn
