@@ -1,0 +1,24 @@
+name: licprobe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: 下载并解压 Unity (Linux)
+        run: |
+          set -e
+          curl -sSL -o /tmp/u.tar.xz "https://download.unity3d.com/download_unity/96770f904ca7/LinuxEditorInstaller/Unity.tar.xz"
+          ls -lh /tmp/u.tar.xz
+          mkdir -p "$HOME/unity"
+          tar xf /tmp/u.tar.xz -C "$HOME/unity"
+          ls "$HOME/unity"
+      - name: 尝试用账号密码激活
+        env:
+          UE: ${{ secrets.UNITY_EMAIL }}
+          UP: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          "$HOME/unity/Editor/Unity" -batchmode -nographics -quit -createProject /tmp/p \
+             -username "$UE" -password "$UP" -logFile /tmp/u.log || true
+          echo "=== 关键行 ==="
+          grep -iE "licens|entitle|activation|ULF|seat" /tmp/u.log | tail -40
