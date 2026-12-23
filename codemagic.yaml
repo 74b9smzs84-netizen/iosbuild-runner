@@ -109,9 +109,24 @@ workflows:
           RC=$?
           set -e
           echo "Unity 退出码 $RC"
-          tail -60 "$PWD/../unity_build.log" || true
+          tail -200 "$PWD/../unity_build.log" || true
           ls -la build/iOS 2>/dev/null | head -20 || echo "没有 build/iOS"
-          [ $RC -eq 0 ] || exit $RC
+          if [ $RC -ne 0 ]; then
+            RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+              "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
+              | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
+            if [ -z "$RID" ]; then
+              RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$PRIV/releases" \
+                -d '{"tag_name":"ci-logs","name":"CI 日志","body":"unity build logs"}' \
+                | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+            fi
+            curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+              --data-binary @"$PWD/../unity_build.log" \
+              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$IPA_NAME.log" > /dev/null || true
+            echo "日志已上传 ci-logs"
+            exit $RC
+          fi
       - name: 07 xcodebuild 打未签名包
         script: |
           set -e
@@ -253,8 +268,23 @@ workflows:
             -logFile "$PWD/../unity_build.log"
           RC=$?
           set -e
-          tail -60 "$PWD/../unity_build.log" || true
-          [ $RC -eq 0 ] || exit $RC
+          tail -200 "$PWD/../unity_build.log" || true
+          if [ $RC -ne 0 ]; then
+            RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+              "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
+              | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
+            if [ -z "$RID" ]; then
+              RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$PRIV/releases" \
+                -d '{"tag_name":"ci-logs","name":"CI 日志","body":"unity build logs"}' \
+                | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+            fi
+            curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+              --data-binary @"$PWD/../unity_build.log" \
+              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$IPA_NAME.log" > /dev/null || true
+            echo "日志已上传 ci-logs"
+            exit $RC
+          fi
       - name: 07 xcodebuild 打未签名包
         script: |
           set -e
