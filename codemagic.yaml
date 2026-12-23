@@ -93,6 +93,12 @@ workflows:
           sudo installer -pkg /tmp/ios.pkg -target /
           rm -f /tmp/*.pkg
           ls -d /Applications/Unity/Hub/Editor/*/Unity.app 2>/dev/null || ls -d /Applications/Unity/Unity.app
+          if [ -n "$UNITY_LICENSE_B64" ]; then
+            echo "$UNITY_LICENSE_B64" | /usr/bin/python3 -c "import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))" | sudo tee "/Library/Application Support/Unity/Unity_lic.ulf" > /dev/null
+            sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
+            echo "== 许可证已写入 =="
+            ls -l "/Library/Application Support/Unity/Unity_lic.ulf"
+          fi
           df -h /
       - name: 06 Unity 构建 Xcode 工程
         script: |
@@ -256,6 +262,11 @@ workflows:
           curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
           sudo installer -pkg /tmp/ios.pkg -target /
           rm -f /tmp/*.pkg
+          if [ -n "$UNITY_LICENSE_B64" ]; then
+            echo "$UNITY_LICENSE_B64" | /usr/bin/python3 -c "import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))" | sudo tee "/Library/Application Support/Unity/Unity_lic.ulf" > /dev/null
+            sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
+            echo "== 许可证已写入 =="
+          fi
       - name: 06 Unity 构建 Xcode 工程
         script: |
           set -e
