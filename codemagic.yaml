@@ -1,0 +1,295 @@
+workflows:
+  ios-astc:
+    name: iOS 压缩版 (ASTC)
+    max_build_duration: 180
+    environment:
+      vars:
+        HSH_CI_TEXTURE: "1"
+        UNITY_VERSION: "2022.3.62f3"
+        CHANGESET: "96770f904ca7"
+        PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
+        IPA_NAME: "HeiHuaShenHua-unsigned-astc.ipa"
+    scripts:
+      - name: 00 环境
+        script: |
+          sw_vers
+          xcodebuild -version
+          df -h /
+          which curl python3 brew
+      - name: 01 拉私有仓库补丁脚本
+        script: |
+          set -e
+          mkdir -p srcw && cd srcw
+          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$PRIV/tarball/main" -o s.tgz
+          tar xzf s.tgz
+          SRC=$(ls -d */ | head -1)
+          echo "SRC=$SRC" >> "$CM_ENV"
+          ls "$SRC" "$SRC/patches"
+      - name: 02 拉 Unity 导出工程
+        script: |
+          set -e
+          mkdir -p dl
+          AID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            "https://api.github.com/repos/$PRIV/releases/tags/v2-project" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['assets'][0]['id'])")
+          echo "asset=$AID"
+          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$PRIV/releases/assets/$AID" -o dl/project.7z.001
+          ls -lh dl
+      - name: 03 解压并打补丁
+        script: |
+          set -e
+          brew install --quiet sevenzip || true
+          cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
+          du -sh dl/ExportedProject
+          python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
+          echo "m_EditorVersion: $UNITY_VERSION" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+          ls dl/ExportedProject/Assets/Editor
+      - name: 04 写构建脚本
+        script: |
+          set -e
+          mkdir -p dl/ExportedProject/Assets/Editor
+          cat > dl/ExportedProject/Assets/Editor/CIBuild.cs <<'EOF'
+          using UnityEditor;
+          using UnityEngine;
+          using System.Linq;
+
+          public static class CIBuild
+          {
+              public static void BuildiOS()
+              {
+                  var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+                  Debug.Log("[CIBuild] 场景: " + string.Join(",", scenes));
+                  if (scenes.Length == 0)
+                  {
+                      scenes = new[] { "Assets/level0.unity", "Assets/Scenes/level0.unity" };
+                      scenes = scenes.Where(p => System.IO.File.Exists(p)).ToArray();
+                  }
+                  var opts = new BuildPlayerOptions
+                  {
+                      scenes = scenes,
+                      locationPathName = "build/iOS",
+                      target = BuildTarget.iOS,
+                      options = BuildOptions.None
+                  };
+                  var r = BuildPipeline.BuildPlayer(opts);
+                  Debug.Log("[CIBuild] 结果: " + r.summary.result + " 错误数=" + r.summary.totalErrors);
+                  if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                  {
+                      EditorApplication.Exit(1);
+                  }
+              }
+          }
+          EOF
+          head -5 dl/ExportedProject/Assets/Editor/CIBuild.cs
+      - name: 05 安装 Unity 与 iOS 模块
+        script: |
+          set -e
+          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstaller/Unity-$UNITY_VERSION.pkg"
+          sudo installer -pkg /tmp/unity.pkg -target / 
+          curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
+          sudo installer -pkg /tmp/ios.pkg -target /
+          rm -f /tmp/*.pkg
+          ls -d /Applications/Unity/Hub/Editor/*/Unity.app 2>/dev/null || ls -d /Applications/Unity/Unity.app
+          df -h /
+      - name: 06 Unity 构建 Xcode 工程
+        script: |
+          set -e
+          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity)
+          echo "UNITY=$UBIN"
+          cd dl/ExportedProject
+          set +e
+          "$UBIN" -batchmode -nographics -quit \
+            -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+            -projectPath "$PWD" \
+            -executeMethod CIBuild.BuildiOS \
+            -buildTarget iOS \
+            -logFile "$PWD/../unity_build.log"
+          RC=$?
+          set -e
+          echo "Unity 退出码 $RC"
+          tail -60 "$PWD/../unity_build.log" || true
+          ls -la build/iOS 2>/dev/null | head -20 || echo "没有 build/iOS"
+          [ $RC -eq 0 ] || exit $RC
+      - name: 07 xcodebuild 打未签名包
+        script: |
+          set -e
+          cd dl/ExportedProject/build/iOS
+          xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/../app.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            archive | tail -30
+          ls -la ../app.xcarchive/Products/Applications
+      - name: 08 封装 ipa
+        script: |
+          set -e
+          APP=$(find dl/ExportedProject/build/app.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist"
+          cd pkg && zip -qry "../$IPA_NAME" Payload && cd ..
+          ls -lh "$IPA_NAME"
+      - name: 09 回传私有仓库 Release
+        script: |
+          set -e
+          [ -f "$IPA_NAME" ] || { echo "没有 ipa"; exit 0; }
+          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
+          if [ -z "$RID" ]; then
+            RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$PRIV/releases" \
+              -d '{"tag_name":"v3-ios","name":"iOS 未签名包 v3","body":"codemagic build"}' \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          fi
+          echo "release=$RID"
+          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$IPA_NAME" \
+            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=$IPA_NAME" | head -c 300
+          echo; echo "回传完成"
+    artifacts:
+      - $IPA_NAME
+      - dl/unity_build.log
+
+  ios-normal:
+    name: iOS 原版 (不压缩贴图)
+    max_build_duration: 180
+    environment:
+      vars:
+        HSH_CI_TEXTURE: "0"
+        UNITY_VERSION: "2022.3.62f3"
+        CHANGESET: "96770f904ca7"
+        PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
+        IPA_NAME: "HeiHuaShenHua-unsigned-normal.ipa"
+    scripts:
+      - name: 00 环境
+        script: sw_vers; xcodebuild -version; df -h /
+      - name: 01 拉私有仓库补丁脚本
+        script: |
+          set -e
+          mkdir -p srcw && cd srcw
+          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$PRIV/tarball/main" -o s.tgz
+          tar xzf s.tgz
+          SRC=$(ls -d */ | head -1)
+          echo "SRC=$SRC" >> "$CM_ENV"
+      - name: 02 拉 Unity 导出工程
+        script: |
+          set -e
+          mkdir -p dl
+          AID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            "https://api.github.com/repos/$PRIV/releases/tags/v2-project" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['assets'][0]['id'])")
+          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$PRIV/releases/assets/$AID" -o dl/project.7z.001
+          ls -lh dl
+      - name: 03 解压并打补丁
+        script: |
+          set -e
+          brew install --quiet sevenzip || true
+          cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
+          python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
+          echo "m_EditorVersion: $UNITY_VERSION" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+      - name: 04 写构建脚本
+        script: |
+          set -e
+          mkdir -p dl/ExportedProject/Assets/Editor
+          cat > dl/ExportedProject/Assets/Editor/CIBuild.cs <<'EOF'
+          using UnityEditor;
+          using UnityEngine;
+          using System.Linq;
+
+          public static class CIBuild
+          {
+              public static void BuildiOS()
+              {
+                  var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+                  Debug.Log("[CIBuild] 场景: " + string.Join(",", scenes));
+                  if (scenes.Length == 0)
+                  {
+                      scenes = new[] { "Assets/level0.unity", "Assets/Scenes/level0.unity" };
+                      scenes = scenes.Where(p => System.IO.File.Exists(p)).ToArray();
+                  }
+                  var opts = new BuildPlayerOptions
+                  {
+                      scenes = scenes,
+                      locationPathName = "build/iOS",
+                      target = BuildTarget.iOS,
+                      options = BuildOptions.None
+                  };
+                  var r = BuildPipeline.BuildPlayer(opts);
+                  Debug.Log("[CIBuild] 结果: " + r.summary.result + " 错误数=" + r.summary.totalErrors);
+                  if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                  {
+                      EditorApplication.Exit(1);
+                  }
+              }
+          }
+          EOF
+      - name: 05 安装 Unity 与 iOS 模块
+        script: |
+          set -e
+          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstaller/Unity-$UNITY_VERSION.pkg"
+          sudo installer -pkg /tmp/unity.pkg -target /
+          curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
+          sudo installer -pkg /tmp/ios.pkg -target /
+          rm -f /tmp/*.pkg
+      - name: 06 Unity 构建 Xcode 工程
+        script: |
+          set -e
+          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity)
+          cd dl/ExportedProject
+          set +e
+          "$UBIN" -batchmode -nographics -quit \
+            -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+            -projectPath "$PWD" \
+            -executeMethod CIBuild.BuildiOS \
+            -buildTarget iOS \
+            -logFile "$PWD/../unity_build.log"
+          RC=$?
+          set -e
+          tail -60 "$PWD/../unity_build.log" || true
+          [ $RC -eq 0 ] || exit $RC
+      - name: 07 xcodebuild 打未签名包
+        script: |
+          set -e
+          cd dl/ExportedProject/build/iOS
+          xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/../app.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            archive | tail -30
+      - name: 08 封装 ipa
+        script: |
+          set -e
+          APP=$(find dl/ExportedProject/build/app.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist"
+          cd pkg && zip -qry "../$IPA_NAME" Payload && cd ..
+          ls -lh "$IPA_NAME"
+      - name: 09 回传私有仓库 Release
+        script: |
+          set -e
+          [ -f "$IPA_NAME" ] || exit 0
+          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
+          if [ -z "$RID" ]; then
+            RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$PRIV/releases" \
+              -d '{"tag_name":"v3-ios","name":"iOS 未签名包 v3","body":"codemagic build"}' \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          fi
+          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$IPA_NAME" \
+            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=$IPA_NAME" | head -c 300
+    artifacts:
+      - $IPA_NAME
