@@ -73,6 +73,7 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          HSH_CI_TEXTURE: "1"
         with:
           projectPath: dl/ExportedProject
           targetPlatform: iOS
