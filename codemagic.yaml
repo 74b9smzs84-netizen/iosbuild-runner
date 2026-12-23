@@ -86,7 +86,8 @@ workflows:
       - name: 05 安装 Unity 与 iOS 模块
         script: |
           set -e
-          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstaller/Unity-$UNITY_VERSION.pkg"
+          sudo softwareupdate --install-rosetta --agree-to-license || true
+          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstallerArm64/Unity-$UNITY_VERSION.pkg"
           sudo installer -pkg /tmp/unity.pkg -target / 
           curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
           sudo installer -pkg /tmp/ios.pkg -target /
@@ -249,7 +250,8 @@ workflows:
       - name: 05 安装 Unity 与 iOS 模块
         script: |
           set -e
-          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstaller/Unity-$UNITY_VERSION.pkg"
+          sudo softwareupdate --install-rosetta --agree-to-license || true
+          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstallerArm64/Unity-$UNITY_VERSION.pkg"
           sudo installer -pkg /tmp/unity.pkg -target /
           curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
           sudo installer -pkg /tmp/ios.pkg -target /
