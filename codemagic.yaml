@@ -103,7 +103,13 @@ workflows:
       - name: 06 Unity 构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity)
+          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity 2>/dev/null)
+          if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
+            echo "常规路径没有 Unity，搜索中"
+            UBIN=$(find /Applications -maxdepth 6 -type f -name Unity -perm +111 2>/dev/null | head -1)
+          fi
+          echo "UBIN=$UBIN"
+          ls /Applications | head -20
           echo "UNITY=$UBIN"
           cd dl/ExportedProject
           set +e
@@ -130,7 +136,7 @@ workflows:
             fi
             curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
               --data-binary @"$PWD/../unity_build.log" \
-              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$IPA_NAME.log" > /dev/null || true
+              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$CM_BUILD_ID.log" > /dev/null || true
             echo "日志已上传 ci-logs"
             exit $RC
           fi
@@ -270,7 +276,13 @@ workflows:
       - name: 06 Unity 构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity)
+          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity 2>/dev/null)
+          if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
+            echo "常规路径没有 Unity，搜索中"
+            UBIN=$(find /Applications -maxdepth 6 -type f -name Unity -perm +111 2>/dev/null | head -1)
+          fi
+          echo "UBIN=$UBIN"
+          ls /Applications | head -20
           cd dl/ExportedProject
           set +e
           "$UBIN" -batchmode -nographics -quit \
@@ -294,7 +306,7 @@ workflows:
             fi
             curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
               --data-binary @"$PWD/../unity_build.log" \
-              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$IPA_NAME.log" > /dev/null || true
+              "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$CM_BUILD_ID.log" > /dev/null || true
             echo "日志已上传 ci-logs"
             exit $RC
           fi
