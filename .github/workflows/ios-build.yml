@@ -5,6 +5,15 @@ name: ios-build
 
 on:
   workflow_dispatch:
+    inputs:
+      texture:
+        description: "贴图版本：astc=压缩省内存 / normal=原贴图"
+        required: true
+        default: astc
+        type: choice
+        options:
+          - astc
+          - normal
 
 permissions:
   contents: read
@@ -73,7 +82,7 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          HSH_CI_TEXTURE: "1"
+          HSH_CI_TEXTURE: ${{ (inputs.texture == 'astc') && '1' || '0' }}
         with:
           projectPath: dl/ExportedProject
           targetPlatform: iOS
@@ -115,9 +124,9 @@ jobs:
           cp -R "$APP" pkg/Payload/
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" || true
-          cd pkg && zip -qry ../HeiHuaShenHua-unsigned.ipa Payload
-          cd .. && ls -lh HeiHuaShenHua-unsigned.ipa
-          unzip -l HeiHuaShenHua-unsigned.ipa | head -5
+          cd pkg && zip -qry ../HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa Payload
+          cd .. && ls -lh HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa
+          unzip -l HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa | head -5
 
       - name: 08 回传到私有仓库 Release
         if: always()
@@ -125,7 +134,7 @@ jobs:
           PAT: ${{ secrets.PRIVATE_PAT }}
         run: |
           set -e
-          [ -f HeiHuaShenHua-unsigned.ipa ] || { echo "没有 ipa，跳过"; exit 0; }
+          [ -f HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa ] || { echo "没有 ipa，跳过"; exit 0; }
           RID=$(curl -s -H "Authorization: Bearer $PAT" "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" | jq -r '.id // empty')
           if [ -z "$RID" ] || [ "$RID" = "null" ]; then
             RID=$(curl -s -X POST -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
@@ -134,8 +143,8 @@ jobs:
           fi
           echo "release id=$RID"
           curl -sS -X POST -H "Authorization: Bearer $PAT" -H "Content-Type: application/octet-stream" \
-            --data-binary @HeiHuaShenHua-unsigned.ipa \
-            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=HeiHuaShenHua-unsigned.ipa" | jq -r '.name // .message'
+            --data-binary @HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa \
+            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=HeiHuaShenHua-unsigned-${{ inputs.texture }}.ipa" | jq -r '.name // .message'
           echo "已回传"
 
       - name: 09 失败留日志
