@@ -41,6 +41,9 @@ jobs:
           sudo rm -rf /Applications/Unity* 2>/dev/null || true
           df -h /
 
+      - name: 00b 检出（unity-builder 需要 git 仓库）
+        uses: actions/checkout@v4
+
       - name: 01 拉私有仓库源码（补丁脚本）
         env:
           PAT: ${{ secrets.PRIVATE_PAT }}
