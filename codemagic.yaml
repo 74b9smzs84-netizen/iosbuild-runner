@@ -348,3 +348,65 @@ workflows:
             "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=$IPA_NAME" | head -c 300
     artifacts:
       - $IPA_NAME
+
+  # 团结引擎（Tuanjie 1.11.4 = Unity 2022.3.62t21）授权探测：
+  # 只验证「账号密码能不能在 mac 上拿到编辑器许可证」，不打包。
+  tj-probe:
+    name: 团结引擎授权探测
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        TJ_HASH: "80f75e1f1513"
+        TJ_VER: "2022.3.62t21"
+        PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
+    scripts:
+      - name: 00 环境
+        script: |
+          sw_vers; uname -m; df -h /
+      - name: 01 安装团结引擎 ARM64
+        script: |
+          set -e
+          curl -# -L --retry 3 -o /tmp/tj.pkg \
+            "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
+          ls -lh /tmp/tj.pkg
+          sudo installer -pkg /tmp/tj.pkg -target / | tail -3
+          ls -d /Applications/Tuanjie* 2>/dev/null || true
+          ls -d /Applications/Tuanjie/Hub/Editor/* 2>/dev/null || true
+      - name: 02 安装 iOS 模块
+        script: |
+          set -e
+          curl -# -L --retry 3 -o /tmp/ios.pkg \
+            "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
+          sudo installer -pkg /tmp/ios.pkg -target / | tail -3
+          ls -d /Applications/Tuanjie/Hub/Editor/*/PlaybackEngines/iOSSupport 2>/dev/null || echo "没找到 iOSSupport 目录"
+      - name: 03 账号密码激活许可证
+        script: |
+          ED=$(ls -d /Applications/Tuanjie/Hub/Editor/*/Tuanjie.app 2>/dev/null | head -1)
+          echo "ED=$ED"
+          if [ -z "$ED" ]; then echo "编辑器没装成功"; exit 0; fi
+          "$ED/Contents/MacOS/Tuanjie" -batchmode -nographics -quit -createProject /tmp/tjp \
+            -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -logFile /tmp/tj.log
+          RC=$?
+          echo "编辑器退出码 $RC"
+          echo "===== 许可证相关日志 ====="
+          grep -iE "licen|entitle|activat|serial|seat|grant|ULF" /tmp/tj.log | tail -40 || true
+          echo "===== 许可证文件 ====="
+          ls -l "/Library/Application Support/Unity/" 2>/dev/null || echo "系统级目录为空"
+          ls -l "$HOME/Library/Application Support/Unity/" 2>/dev/null || true
+          echo "===== 日志尾部 ====="
+          tail -30 /tmp/tj.log || true
+          cp /tmp/tj.log "$PWD/tj_probe.log" 2>/dev/null || true
+      - name: 04 日志回传
+        script: |
+          set +e
+          [ -f tj_probe.log ] || { echo "没有日志"; exit 0; }
+          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
+          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+            --data-binary @tj_probe.log \
+            "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=tj_probe-$CM_BUILD_ID.log" | head -c 200
+          echo; echo "回传完成"
+    artifacts:
+      - tj_probe.log
