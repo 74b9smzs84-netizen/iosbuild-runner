@@ -9,6 +9,9 @@ workflows:
         TJ_HASH: "80f75e1f1513"
         PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
         IPA_NAME: "HeiHuaShenHua-unsigned-astc.ipa"
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/pkgs
     scripts:
       - name: 00 环境
         script: |
@@ -86,17 +89,27 @@ workflows:
       - name: 05 安装团结引擎与 iOS 模块
         script: |
           set -e
-          curl -sSL --retry 3 -o /tmp/tj.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
-          sudo installer -pkg /tmp/tj.pkg -target /
-          curl -sSL --retry 3 -o /tmp/ios.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
-          sudo installer -pkg /tmp/ios.pkg -target /
-          rm -f /tmp/*.pkg
-          ls -d /Applications/Tuanjie/Hub/Editor/*/Tuanjie.app
+          mkdir -p pkgs
+          TJURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
+          IOSURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
+          get() {
+            if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
+            curl -# -L --retry 5 -C - -o "$2" "$1"
+          }
+          get "$TJURL" pkgs/tj.pkg
+          get "$IOSURL" pkgs/ios.pkg
+          ls -lh pkgs
+          sudo installer -pkg pkgs/tj.pkg -target / | tail -2
+          sudo installer -pkg pkgs/ios.pkg -target / | tail -2
+          echo "=== 安装结果 ==="
+          ls -d /Applications/Tuanjie* 2>/dev/null || true
+          find /Applications/Tuanjie -maxdepth 4 -name "Tuanjie.app" 2>/dev/null || true
+          find /Applications/Tuanjie -maxdepth 6 -name "iOSSupport" -type d 2>/dev/null || true
           df -h /
       - name: 06 团结引擎构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
+          UBIN=$(ls -d /Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null || ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
           if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
             UBIN=$(find /Applications -maxdepth 7 -type f -name Tuanjie -perm +111 2>/dev/null | head -1)
@@ -187,6 +200,9 @@ workflows:
         TJ_HASH: "80f75e1f1513"
         PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
         IPA_NAME: "HeiHuaShenHua-unsigned-normal.ipa"
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/pkgs
     scripts:
       - name: 00 环境
         script: sw_vers; xcodebuild -version; df -h /
@@ -255,17 +271,27 @@ workflows:
       - name: 05 安装团结引擎与 iOS 模块
         script: |
           set -e
-          curl -sSL --retry 3 -o /tmp/tj.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
-          sudo installer -pkg /tmp/tj.pkg -target /
-          curl -sSL --retry 3 -o /tmp/ios.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
-          sudo installer -pkg /tmp/ios.pkg -target /
-          rm -f /tmp/*.pkg
-          ls -d /Applications/Tuanjie/Hub/Editor/*/Tuanjie.app
+          mkdir -p pkgs
+          TJURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
+          IOSURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
+          get() {
+            if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
+            curl -# -L --retry 5 -C - -o "$2" "$1"
+          }
+          get "$TJURL" pkgs/tj.pkg
+          get "$IOSURL" pkgs/ios.pkg
+          ls -lh pkgs
+          sudo installer -pkg pkgs/tj.pkg -target / | tail -2
+          sudo installer -pkg pkgs/ios.pkg -target / | tail -2
+          echo "=== 安装结果 ==="
+          ls -d /Applications/Tuanjie* 2>/dev/null || true
+          find /Applications/Tuanjie -maxdepth 4 -name "Tuanjie.app" 2>/dev/null || true
+          find /Applications/Tuanjie -maxdepth 6 -name "iOSSupport" -type d 2>/dev/null || true
           df -h /
       - name: 06 团结引擎构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
+          UBIN=$(ls -d /Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null || ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
           if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
             UBIN=$(find /Applications -maxdepth 7 -type f -name Tuanjie -perm +111 2>/dev/null | head -1)
