@@ -5,20 +5,33 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
+      - name: 缓存 Unity 编辑器
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/u.tar.xz
+            ~/unity
+          key: unity-linux-96770f904ca7
       - name: 下载并解压 Unity (Linux)
         run: |
           set -e
-          curl -sSL -o /tmp/u.tar.xz "https://download.unity3d.com/download_unity/96770f904ca7/LinuxEditorInstaller/Unity.tar.xz"
-          ls -lh /tmp/u.tar.xz
-          mkdir -p "$HOME/unity"
-          tar xf /tmp/u.tar.xz -C "$HOME/unity"
+          if [ ! -d "$HOME/unity/Editor" ]; then
+            [ -f /tmp/u.tar.xz ] || curl -sSL -o /tmp/u.tar.xz "https://download.unity3d.com/download_unity/96770f904ca7/LinuxEditorInstaller/Unity.tar.xz"
+            mkdir -p "$HOME/unity"
+            tar xf /tmp/u.tar.xz -C "$HOME/unity"
+          fi
           ls "$HOME/unity"
-      - name: 尝试用账号密码激活
+      - name: 账号密码激活并打印完整日志
         env:
           UE: ${{ secrets.UNITY_EMAIL }}
           UP: ${{ secrets.UNITY_PASSWORD }}
         run: |
           "$HOME/unity/Editor/Unity" -batchmode -nographics -quit -createProject /tmp/p \
              -username "$UE" -password "$UP" -logFile /tmp/u.log || true
-          echo "=== 关键行 ==="
-          grep -iE "licens|entitle|activation|ULF|seat" /tmp/u.log | tail -40
+          echo "=== 登录 / 账号 / 权益 相关 ==="
+          grep -inE "logged in|log ?in|account|organization|org |entitle|licens|ULF|seat|serial|error|denied" /tmp/u.log | head -80 || true
+          echo "=== 日志尾部 60 行 ==="
+          tail -60 /tmp/u.log || true
+          echo "=== 许可证目录 ==="
+          ls -l "/usr/share/unity3d" 2>/dev/null || true
+          ls -l "$HOME/.local/share/unity3d/Unity" 2>/dev/null || true
