@@ -1,12 +1,12 @@
 workflows:
-  ios-astc:
+  tj-astc:
     name: iOS 压缩版 (ASTC)
     max_build_duration: 120
     environment:
       vars:
         HSH_CI_TEXTURE: "1"
-        UNITY_VERSION: "2022.3.62f3"
-        CHANGESET: "96770f904ca7"
+        TJ_VER: "2022.3.62t21"
+        TJ_HASH: "80f75e1f1513"
         PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
         IPA_NAME: "HeiHuaShenHua-unsigned-astc.ipa"
     scripts:
@@ -44,7 +44,7 @@ workflows:
           cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
           du -sh dl/ExportedProject
           python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
-          echo "m_EditorVersion: $UNITY_VERSION" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+          echo "m_EditorVersion: $TJ_VER" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
           ls dl/ExportedProject/Assets/Editor
       - name: 04 写构建脚本
         script: |
@@ -83,30 +83,23 @@ workflows:
           }
           EOF
           head -5 dl/ExportedProject/Assets/Editor/CIBuild.cs
-      - name: 05 安装 Unity 与 iOS 模块
+      - name: 05 安装团结引擎与 iOS 模块
         script: |
           set -e
-          sudo softwareupdate --install-rosetta --agree-to-license || true
-          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstallerArm64/Unity-$UNITY_VERSION.pkg"
-          sudo installer -pkg /tmp/unity.pkg -target / 
-          curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
+          curl -sSL --retry 3 -o /tmp/tj.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
+          sudo installer -pkg /tmp/tj.pkg -target /
+          curl -sSL --retry 3 -o /tmp/ios.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
           sudo installer -pkg /tmp/ios.pkg -target /
           rm -f /tmp/*.pkg
-          ls -d /Applications/Unity/Hub/Editor/*/Unity.app 2>/dev/null || ls -d /Applications/Unity/Unity.app
-          if [ -n "$UNITY_LICENSE_B64" ]; then
-            echo "$UNITY_LICENSE_B64" | /usr/bin/python3 -c "import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))" | sudo tee "/Library/Application Support/Unity/Unity_lic.ulf" > /dev/null
-            sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
-            echo "== 许可证已写入 =="
-            ls -l "/Library/Application Support/Unity/Unity_lic.ulf"
-          fi
+          ls -d /Applications/Tuanjie/Hub/Editor/*/Tuanjie.app
           df -h /
-      - name: 06 Unity 构建 Xcode 工程
+      - name: 06 团结引擎构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity 2>/dev/null)
+          UBIN=$(ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
           if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
-            UBIN=$(find /Applications -maxdepth 6 -type f -name Unity -perm +111 2>/dev/null | head -1)
+            UBIN=$(find /Applications -maxdepth 7 -type f -name Tuanjie -perm +111 2>/dev/null | head -1)
           fi
           echo "UBIN=$UBIN"
           ls /Applications | head -20
@@ -184,14 +177,14 @@ workflows:
       - $IPA_NAME
       - dl/unity_build.log
 
-  ios-normal:
+  tj-normal:
     name: iOS 原版 (不压缩贴图)
     max_build_duration: 120
     environment:
       vars:
         HSH_CI_TEXTURE: "0"
-        UNITY_VERSION: "2022.3.62f3"
-        CHANGESET: "96770f904ca7"
+        TJ_VER: "2022.3.62t21"
+        TJ_HASH: "80f75e1f1513"
         PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
         IPA_NAME: "HeiHuaShenHua-unsigned-normal.ipa"
     scripts:
@@ -222,7 +215,7 @@ workflows:
           brew install --quiet sevenzip || true
           cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
           python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
-          echo "m_EditorVersion: $UNITY_VERSION" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+          echo "m_EditorVersion: $TJ_VER" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
       - name: 04 写构建脚本
         script: |
           set -e
@@ -259,27 +252,23 @@ workflows:
               }
           }
           EOF
-      - name: 05 安装 Unity 与 iOS 模块
+      - name: 05 安装团结引擎与 iOS 模块
         script: |
           set -e
-          sudo softwareupdate --install-rosetta --agree-to-license || true
-          curl -sSL -o /tmp/unity.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorInstallerArm64/Unity-$UNITY_VERSION.pkg"
-          sudo installer -pkg /tmp/unity.pkg -target /
-          curl -sSL -o /tmp/ios.pkg "https://download.unity3d.com/download_unity/$CHANGESET/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$UNITY_VERSION.pkg"
+          curl -sSL --retry 3 -o /tmp/tj.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
+          sudo installer -pkg /tmp/tj.pkg -target /
+          curl -sSL --retry 3 -o /tmp/ios.pkg "https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
           sudo installer -pkg /tmp/ios.pkg -target /
           rm -f /tmp/*.pkg
-          if [ -n "$UNITY_LICENSE_B64" ]; then
-            echo "$UNITY_LICENSE_B64" | /usr/bin/python3 -c "import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))" | sudo tee "/Library/Application Support/Unity/Unity_lic.ulf" > /dev/null
-            sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
-            echo "== 许可证已写入 =="
-          fi
-      - name: 06 Unity 构建 Xcode 工程
+          ls -d /Applications/Tuanjie/Hub/Editor/*/Tuanjie.app
+          df -h /
+      - name: 06 团结引擎构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity 2>/dev/null || ls -d /Applications/Unity/Unity.app/Contents/MacOS/Unity 2>/dev/null)
+          UBIN=$(ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
           if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
-            UBIN=$(find /Applications -maxdepth 6 -type f -name Unity -perm +111 2>/dev/null | head -1)
+            UBIN=$(find /Applications -maxdepth 7 -type f -name Tuanjie -perm +111 2>/dev/null | head -1)
           fi
           echo "UBIN=$UBIN"
           ls /Applications | head -20
