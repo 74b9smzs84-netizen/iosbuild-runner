@@ -605,8 +605,10 @@ workflows:
           mkdir -p alf_out
           cd alf_out
           set +e
-          "$UBIN" -quit -batchmode -nographics -createManualActivationFile -logFile /dev/stdout 2>&1 | tail -60
-          echo "退出码: $?"
+          "$UBIN" -quit -batchmode -nographics -createManualActivationFile -logFile "$PWD/alf.log" 2>&1 | tail -20
+          RC=$?
+          echo "退出码: $RC"
+          [ -f alf.log ] && echo "=== alf.log 尾部 ===" && tail -40 alf.log
           set -e
           echo "=== 产出 ==="
           ls -la
@@ -625,5 +627,6 @@ workflows:
           zip -qry alflogs.zip logs
           ls -lh alflogs.zip
     artifacts:
-      - alf_out
+      - alf_out/*.alf
+      - alf_out/alf.log
       - alflogs.zip
