@@ -26,9 +26,9 @@ workflows:
       - name: 01 拉私有仓库补丁脚本
         script: |
           set -e
-          echo "PAT长度=${#PRIVATE_PAT}"
+          echo "TOKEN长度=${#GH_TOKEN_CI}"
           mkdir -p srcw && cd srcw
-          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
             -o s.tgz -w "下载 code=%{http_code} size=%{size_download}\n" \
             "https://api.github.com/repos/$PRIV/tarball/main"
           file s.tgz || true
@@ -41,11 +41,11 @@ workflows:
         script: |
           set -e
           mkdir -p dl
-          AID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+          AID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
             "https://api.github.com/repos/$PRIV/releases/tags/v2-project" \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['assets'][0]['id'])")
           echo "asset=$AID"
-          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/octet-stream" \
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/octet-stream" \
             "https://api.github.com/repos/$PRIV/releases/assets/$AID" -o dl/project.7z.001
           ls -lh dl
       - name: 03 解压并打补丁
@@ -150,16 +150,16 @@ workflows:
           tail -150 "$PWD/../unity_build.log" || true
           ls -la build/iOS 2>/dev/null | head -20 || echo "没有 build/iOS"
           if [ $RC -ne 0 ]; then
-            RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            RID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
               "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
               | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
             if [ -z "$RID" ]; then
-              RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+              RID=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
                 "https://api.github.com/repos/$PRIV/releases" \
                 -d '{"tag_name":"ci-logs","name":"CI 日志","body":"unity build logs"}' \
                 | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
             fi
-            curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Content-Type: text/plain" \
               --data-binary @"$PWD/../unity_build.log" \
               "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$CM_BUILD_ID.log" > /dev/null || true
             echo "日志已上传 ci-logs"
@@ -191,17 +191,17 @@ workflows:
         script: |
           set -e
           [ -f "$IPA_NAME" ] || { echo "没有 ipa"; exit 0; }
-          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+          RID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
             "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
           if [ -z "$RID" ]; then
-            RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+            RID=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$PRIV/releases" \
               -d '{"tag_name":"v3-ios","name":"iOS 未签名包 v3","body":"codemagic build"}' \
               | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
           fi
           echo "release=$RID"
-          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: application/octet-stream" \
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Content-Type: application/octet-stream" \
             --data-binary @"$IPA_NAME" \
             "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=$IPA_NAME" | head -c 300
           echo; echo "回传完成"
@@ -229,7 +229,7 @@ workflows:
         script: |
           set -e
           mkdir -p srcw && cd srcw
-          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$PRIV/tarball/main" -o s.tgz
           tar xzf s.tgz
           SRC=$(ls -d */ | head -1)
@@ -238,10 +238,10 @@ workflows:
         script: |
           set -e
           mkdir -p dl
-          AID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+          AID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
             "https://api.github.com/repos/$PRIV/releases/tags/v2-project" \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['assets'][0]['id'])")
-          curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/octet-stream" \
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/octet-stream" \
             "https://api.github.com/repos/$PRIV/releases/assets/$AID" -o dl/project.7z.001
           ls -lh dl
       - name: 03 解压并打补丁
@@ -329,16 +329,16 @@ workflows:
           set -e
           tail -200 "$PWD/../unity_build.log" || true
           if [ $RC -ne 0 ]; then
-            RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+            RID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
               "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
               | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
             if [ -z "$RID" ]; then
-              RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+              RID=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
                 "https://api.github.com/repos/$PRIV/releases" \
                 -d '{"tag_name":"ci-logs","name":"CI 日志","body":"unity build logs"}' \
                 | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
             fi
-            curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Content-Type: text/plain" \
               --data-binary @"$PWD/../unity_build.log" \
               "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=unity_build-$CM_BUILD_ID.log" > /dev/null || true
             echo "日志已上传 ci-logs"
@@ -368,16 +368,16 @@ workflows:
         script: |
           set -e
           [ -f "$IPA_NAME" ] || exit 0
-          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+          RID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
             "https://api.github.com/repos/$PRIV/releases/tags/v3-ios" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
           if [ -z "$RID" ]; then
-            RID=$(curl -s -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
+            RID=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$PRIV/releases" \
               -d '{"tag_name":"v3-ios","name":"iOS 未签名包 v3","body":"codemagic build"}' \
               | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
           fi
-          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: application/octet-stream" \
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Content-Type: application/octet-stream" \
             --data-binary @"$IPA_NAME" \
             "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=$IPA_NAME" | head -c 300
     artifacts:
@@ -435,10 +435,10 @@ workflows:
         script: |
           set +e
           [ -f tj_probe.log ] || { echo "没有日志"; exit 0; }
-          RID=$(curl -s -H "Authorization: Bearer $PRIVATE_PAT" \
+          RID=$(curl -s -H "Authorization: Bearer $GH_TOKEN_CI" \
             "https://api.github.com/repos/$PRIV/releases/tags/ci-logs" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('id') or '')")
-          curl -sS -X POST -H "Authorization: Bearer $PRIVATE_PAT" -H "Content-Type: text/plain" \
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN_CI" -H "Content-Type: text/plain" \
             --data-binary @tj_probe.log \
             "https://uploads.github.com/repos/$PRIV/releases/$RID/assets?name=tj_probe-$CM_BUILD_ID.log" | head -c 200
           echo; echo "回传完成"
