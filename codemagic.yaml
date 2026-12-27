@@ -26,9 +26,13 @@ workflows:
       - name: 01 拉私有仓库补丁脚本
         script: |
           set -e
+          echo "PAT长度=${#PRIVATE_PAT}"
           mkdir -p srcw && cd srcw
           curl -sSL -H "Authorization: Bearer $PRIVATE_PAT" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$PRIV/tarball/main" -o s.tgz
+            -o s.tgz -w "下载 code=%{http_code} size=%{size_download}\n" \
+            "https://api.github.com/repos/$PRIV/tarball/main"
+          file s.tgz || true
+          head -c 200 s.tgz | tr -d '\0'; echo
           tar xzf s.tgz
           SRC=$(ls -d */ | head -1)
           echo "SRC=$SRC" >> "$CM_ENV"
@@ -109,9 +113,14 @@ workflows:
           ls -d /Applications/Unity/Hub/Editor/* 2>/dev/null || find /Applications -maxdepth 4 -name "Unity.app" -type d
           echo "=== 写入个人版许可证 ==="
           sudo mkdir -p "/Library/Application Support/Unity"
-          printf '%s' "$UNITY_LICENSE_B64" | base64 -d | sudo tee "/Library/Application Support/Unity/Unity_lic.ulf" > /dev/null
+          LICFILE="srcw/${SRC}patches/Unity_lic.ulf.b64"
+          if [ -f "$LICFILE" ]; then echo "来源: 仓库补丁目录"; python3 -c "import base64,sys; open('/tmp/Unity_lic.ulf','wb').write(base64.b64decode(open(sys.argv[1]).read().strip()))" "$LICFILE"; else
+            echo "来源: 环境变量"; printf '%s' "$UNITY_LICENSE_B64" | python3 -c "import base64,sys; open('/tmp/Unity_lic.ulf','wb').write(base64.b64decode(sys.stdin.read().strip()))"; fi
+          wc -c /tmp/Unity_lic.ulf
+          head -c 60 /tmp/Unity_lic.ulf; echo
+          sudo cp /tmp/Unity_lic.ulf "/Library/Application Support/Unity/Unity_lic.ulf"
           sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
-          wc -c "/Library/Application Support/Unity/Unity_lic.ulf"
+          ls -l "/Library/Application Support/Unity/Unity_lic.ulf"
           df -h /
       - name: 06 Unity 构建 Xcode 工程
         script: |
