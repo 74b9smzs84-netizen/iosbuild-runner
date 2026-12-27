@@ -130,13 +130,26 @@ workflows:
           ls /Applications | head -20
           echo "=== 许可证服务连通性 ==="
           curl -sS -o /dev/null -w "license.unity.cn %{http_code}\n" --max-time 25 https://license.unity.cn/ || echo "license.unity.cn 不通"
-          cd dl/ExportedProject
+          ACC="srcw/${SRC}patches/ci_account.txt"
           set +e
-          "$UBIN" -batchmode -nographics -quit \
-            -projectPath "$PWD" \
-            -executeMethod CIBuild.BuildiOS \
-            -buildTarget iOS \
-            -logFile "$PWD/../unity_build.log"
+          if [ -f "$ACC" ]; then
+            CN_EMAIL=$(sed -n 1p "$ACC"); CN_PASS=$(sed -n 2p "$ACC")
+            echo "带中国区账号登录: $CN_EMAIL"
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -username "$CN_EMAIL" -password "$CN_PASS" \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          else
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          fi
           RC=$?
           set -e
           echo "Unity 退出码 $RC"
@@ -297,13 +310,26 @@ workflows:
           ls /Applications | head -20
           echo "=== 许可证服务连通性 ==="
           curl -sS -o /dev/null -w "license.unity.cn %{http_code}\n" --max-time 25 https://license.unity.cn/ || echo "license.unity.cn 不通"
-          cd dl/ExportedProject
+          ACC="srcw/${SRC}patches/ci_account.txt"
           set +e
-          "$UBIN" -batchmode -nographics -quit \
-            -projectPath "$PWD" \
-            -executeMethod CIBuild.BuildiOS \
-            -buildTarget iOS \
-            -logFile "$PWD/../unity_build.log"
+          if [ -f "$ACC" ]; then
+            CN_EMAIL=$(sed -n 1p "$ACC"); CN_PASS=$(sed -n 2p "$ACC")
+            echo "带中国区账号登录: $CN_EMAIL"
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -username "$CN_EMAIL" -password "$CN_PASS" \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          else
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          fi
           RC=$?
           set -e
           echo "Unity 退出码 $RC"
