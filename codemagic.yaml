@@ -96,11 +96,11 @@ workflows:
             if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
             curl -# -L --retry 5 -C - -o "$2" "$1"
           }
-          get "$UNIX" pkgs/unity.pkg
-          get "$IOSURL" pkgs/ios.pkg
+          get "$UNIX" pkgs/unity2022.pkg
+          get "$IOSURL" pkgs/ios2022.pkg
           ls -lh pkgs
-          sudo installer -pkg pkgs/unity.pkg -target / | tail -2
-          sudo installer -pkg pkgs/ios.pkg -target / | tail -2
+          sudo installer -pkg pkgs/unity2022.pkg -target / | tail -2
+          sudo installer -pkg pkgs/ios2022.pkg -target / | tail -2
           echo "=== 安装结果 ==="
           ls -d /Applications/Unity/Hub/Editor/* 2>/dev/null || find /Applications -maxdepth 4 -name "Unity.app" -type d
           echo "=== 写入个人版许可证 ==="
@@ -260,10 +260,10 @@ workflows:
             curl -# -L --retry 5 -C - -o "$2" "$1"
           }
           get "$TJURL" pkgs/tj.pkg
-          get "$IOSURL" pkgs/ios.pkg
+          get "$IOSURL" pkgs/ios2022.pkg
           ls -lh pkgs
           sudo installer -pkg pkgs/tj.pkg -target / | tail -2
-          sudo installer -pkg pkgs/ios.pkg -target / | tail -2
+          sudo installer -pkg pkgs/ios2022.pkg -target / | tail -2
           echo "=== 安装结果 ==="
           ls -d /Applications/Tuanjie* 2>/dev/null || true
           find /Applications/Tuanjie -maxdepth 4 -name "Tuanjie.app" 2>/dev/null || true
