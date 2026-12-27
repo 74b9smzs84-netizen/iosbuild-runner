@@ -193,6 +193,240 @@ workflows:
       - $IPA_NAME
       - dl/unity_build.log
 
+  ipa-all:
+    name: iOS 压缩版（一次构建跑完：.alf → .ulf → ipa）
+    max_build_duration: 120
+    environment:
+      vars:
+        HSH_CI_TEXTURE: "1"
+        TJ_VER: "2022.3.62f3c1"
+        TJ_HASH: "1623fc0bbb97"
+        PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
+        IPA_NAME: "HeiHuaShenHua-unsigned-astc.ipa"
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/pkgs
+    scripts:
+      - name: 00 环境
+        script: |
+          sw_vers
+          xcodebuild -version
+          df -h /
+          which curl python3 brew
+          echo "=== 网络探测 ==="
+          for u in https://license.unity.cn/ https://license.unity3d.com/ https://download.unitychina.cn/; do
+            curl -sS -o /dev/null -w "$u -> %{http_code} (%{time_total}s)\n" --max-time 20 "$u" || echo "$u 不通"
+          done
+      - name: 01 拉补丁脚本与许可证
+        script: |
+          set -e
+          mkdir -p srcw && cd srcw
+          curl -sSL --retry 5 -o patches.tar.gz \
+            -w "下载 code=%{http_code} size=%{size_download}\n" \
+            "https://github.com/74b9smzs84-netizen/iosbuild-runner/releases/download/ci-cache/patches.tar.gz"
+          tar xzf patches.tar.gz
+          cd ..
+          echo "SRC=" >> "$CM_ENV"
+          ls srcw/patches
+      - name: 02 拉 Unity 导出工程
+        script: |
+          set -e
+          mkdir -p dl
+          curl -sSL --retry 5 -o dl/project.7z.001 -w "下载 code=%{http_code} size=%{size_download}\n" "https://github.com/74b9smzs84-netizen/iosbuild-runner/releases/download/ci-cache/project.7z.001"
+          ls -lh dl
+      - name: 03 解压并打补丁
+        script: |
+          set -e
+          brew install --quiet sevenzip || true
+          cd dl && 7zz x project.7z.001 -y > /dev/null && cd ..
+          du -sh dl/ExportedProject
+          python3 "srcw/${SRC}patches/apply.py" dl/ExportedProject
+          echo "m_EditorVersion: $TJ_VER" > dl/ExportedProject/ProjectSettings/ProjectVersion.txt
+          ls dl/ExportedProject/Assets/Editor
+      - name: 04 写构建脚本
+        script: |
+          set -e
+          mkdir -p dl/ExportedProject/Assets/Editor
+          cat > dl/ExportedProject/Assets/Editor/CIBuild.cs <<'EOF'
+          using UnityEditor;
+          using UnityEngine;
+          using System.Linq;
+
+          public static class CIBuild
+          {
+              public static void BuildiOS()
+              {
+                  var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+                  Debug.Log("[CIBuild] 场景: " + string.Join(",", scenes));
+                  if (scenes.Length == 0)
+                  {
+                      scenes = new[] { "Assets/level0.unity", "Assets/Scenes/level0.unity" };
+                      scenes = scenes.Where(p => System.IO.File.Exists(p)).ToArray();
+                  }
+                  var opts = new BuildPlayerOptions
+                  {
+                      scenes = scenes,
+                      locationPathName = "build/iOS",
+                      target = BuildTarget.iOS,
+                      options = BuildOptions.None
+                  };
+                  var r = BuildPipeline.BuildPlayer(opts);
+                  Debug.Log("[CIBuild] 结果: " + r.summary.result + " 错误数=" + r.summary.totalErrors);
+                  if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                  {
+                      EditorApplication.Exit(1);
+                  }
+              }
+          }
+          EOF
+          head -5 dl/ExportedProject/Assets/Editor/CIBuild.cs
+      - name: 05 安装 Unity 中国版与 iOS 模块并写入许可证
+        script: |
+          set -e
+          mkdir -p pkgs
+          UNIX="https://download.unitychina.cn/download_unity/$TJ_HASH/MacEditorInstallerArm64/Unity-$TJ_VER.pkg"
+          IOSURL="https://download.unitychina.cn/download_unity/$TJ_HASH/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$TJ_VER.pkg"
+          get() {
+            if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
+            curl -# -L --retry 5 -C - -o "$2" "$1"
+          }
+          get "$UNIX" pkgs/unity2022.pkg
+          get "$IOSURL" pkgs/ios2022.pkg
+          ls -lh pkgs
+          sudo installer -pkg pkgs/unity2022.pkg -target / | tail -2
+          sudo installer -pkg pkgs/ios2022.pkg -target / | tail -2
+          echo "=== 安装结果 ==="
+          ls -d /Applications/Unity/Hub/Editor/* 2>/dev/null || find /Applications -maxdepth 4 -name "Unity.app" -type d
+          echo "=== 本流程不投放任何旧 .ulf，许可证走手动激活 ==="
+          sudo rm -f "/Library/Application Support/Unity/Unity_lic.ulf" || true
+          ls -l "/Library/Application Support/Unity" 2>/dev/null || true
+          df -h /
+      - name: 06 生成 .alf 并打印（等签名用）
+        script: |
+          set -e
+          UBIN=""
+          for p in "/Applications/Unity/Unity.app/Contents/MacOS/Unity" "/Applications/Unity/Hub/Editor/$TJ_VER/Unity.app/Contents/MacOS/Unity"; do
+            if [ -x "$p" ]; then UBIN="$p"; break; fi
+          done
+          if [ -z "$UBIN" ]; then echo "找不到编辑器"; exit 1; fi
+          echo "编辑器: $UBIN"
+          mkdir -p alf_out && cd alf_out
+          set +e
+          "$UBIN" -quit -batchmode -nographics -createManualActivationFile -logFile "$PWD/alf.log"
+          echo "退出码 $?"
+          set -e
+          tail -25 alf.log || true
+          ALF=$(ls *.alf 2>/dev/null | head -1)
+          if [ -z "$ALF" ]; then echo "没有生成 .alf"; exit 1; fi
+          cp "$ALF" "$CM_BUILD_DIR/$ALF"
+          echo "=====ALF-BEGIN====="
+          base64 -i "$ALF" | fold -w 600
+          echo "=====ALF-END====="
+          grep -o '<Binding Key="[0-9]" Value="[^"]*"' "$ALF" || true
+      - name: 07 等待 .ulf（轮询公开地址，最长 30 分钟）
+        script: |
+          set -e
+          URL="https://github.com/74b9smzs84-netizen/iosbuild-runner/releases/download/ci-cache/Unity_ci.ulf"
+          sudo mkdir -p "/Library/Application Support/Unity"
+          ok=0
+          for i in $(seq 1 90); do
+            code=$(curl -sS -L -o /tmp/ci.ulf -w "%{http_code}" --max-time 40 "$URL" || echo 000)
+            size=$(stat -f%z /tmp/ci.ulf 2>/dev/null || echo 0)
+            if [ "$code" = "200" ] && [ "$size" -gt 1000 ]; then
+              echo "第 $i 次轮询：拿到 .ulf（$size 字节）"
+              sudo cp /tmp/ci.ulf "/Library/Application Support/Unity/Unity_lic.ulf"
+              sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
+              head -c 200 "/Library/Application Support/Unity/Unity_lic.ulf"; echo
+              grep -o '<Binding Key="[0-9]" Value="[^"]*"' "/Library/Application Support/Unity/Unity_lic.ulf" || true
+              ok=1
+              break
+            fi
+            if [ $((i % 6)) -eq 0 ]; then echo "第 $i 次轮询：还没有（code=$code size=$size），继续等"; fi
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then echo "超时未拿到 .ulf，构建中止"; exit 1; fi
+          df -h /
+      - name: 08 Unity 构建 Xcode 工程
+        script: |
+          set -e
+          UBIN=""
+          for p in "/Applications/Unity/Unity.app/Contents/MacOS/Unity" "/Applications/Unity/Hub/Editor/$TJ_VER/Unity.app/Contents/MacOS/Unity"; do
+            if [ -x "$p" ]; then UBIN="$p"; break; fi
+          done
+          if [ -z "$UBIN" ]; then
+            echo "常规路径没有 Unity，搜索中"
+            UBIN=$(find /Applications -maxdepth 8 -type f -name Unity -perm +111 2>/dev/null | head -1 || true)
+          fi
+          if [ -z "$UBIN" ]; then echo "找不到 Unity 可执行文件"; find /Applications -maxdepth 3 -name "*.app" -type d; exit 2; fi
+          echo "UBIN=$UBIN"
+          ls /Applications | head -20
+          echo "=== 许可证服务连通性 ==="
+          curl -sS -o /dev/null -w "license.unity.cn %{http_code}\n" --max-time 25 https://license.unity.cn/ || echo "license.unity.cn 不通"
+          ACC="srcw/${SRC}patches/ci_account.txt"
+          set +e
+          if [ -f "$ACC" ]; then
+            CN_EMAIL=$(sed -n 1p "$ACC"); CN_PASS=$(sed -n 2p "$ACC")
+            echo "带中国区账号登录: $CN_EMAIL"
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -username "$CN_EMAIL" -password "$CN_PASS" \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          else
+            cd dl/ExportedProject
+            "$UBIN" -batchmode -nographics -quit \
+              -projectPath "$PWD" \
+              -executeMethod CIBuild.BuildiOS \
+              -buildTarget iOS \
+              -logFile "$PWD/../unity_build.log"
+          fi
+          RC=$?
+          set -e
+          echo "Unity 退出码 $RC"
+          echo "===== 许可证相关日志 ====="
+          grep -iE "licen|entitle|activat|serial|seat|grant|ULF|machine" "$PWD/../unity_build.log" | tail -40 || true
+          echo "===== 日志尾部 ====="
+          tail -150 "$PWD/../unity_build.log" || true
+          ls -la build/iOS 2>/dev/null | head -20 || echo "没有 build/iOS"
+          if [ $RC -ne 0 ]; then
+            cp dl/unity_build.log ./unity_build_failed.log 2>/dev/null || true
+            echo "构建失败，日志已存为 artifact"
+            exit $RC
+          fi
+      - name: 09 xcodebuild 打未签名包
+        script: |
+          set -e
+          cd dl/ExportedProject/build/iOS
+          xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/../app.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            archive | tail -30
+          ls -la ../app.xcarchive/Products/Applications
+      - name: 10 封装 ipa
+        script: |
+          set -e
+          APP=$(find dl/ExportedProject/build/app.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 黑神话像素版" "pkg/Payload/$(basename "$APP")/Info.plist"
+          cd pkg && zip -qry "../$IPA_NAME" Payload && cd ..
+          ls -lh "$IPA_NAME"
+      - name: 11 结束
+        script: |
+          set -e
+          [ -f "$IPA_NAME" ] && ls -lh "$IPA_NAME" || echo "没有 ipa"
+    artifacts:
+      - $IPA_NAME
+      - dl/unity_build.log
+      - alf_out/*.alf
+      - alf_out/alf.log
+
   tj3-astc:
     name: 团结引擎 压缩版 (ASTC)
     max_build_duration: 120
