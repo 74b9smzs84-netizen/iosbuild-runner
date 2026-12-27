@@ -117,11 +117,15 @@ workflows:
       - name: 06 Unity 构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Unity/Hub/Editor/$TJ_VER/Unity.app/Contents/MacOS/Unity 2>/dev/null)
-          if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
+          UBIN=""
+          for p in "/Applications/Unity/Unity.app/Contents/MacOS/Unity" "/Applications/Unity/Hub/Editor/$TJ_VER/Unity.app/Contents/MacOS/Unity"; do
+            if [ -x "$p" ]; then UBIN="$p"; break; fi
+          done
+          if [ -z "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
-            UBIN=$(find /Applications -maxdepth 8 -type f -name Unity -perm +111 2>/dev/null | head -1)
+            UBIN=$(find /Applications -maxdepth 8 -type f -name Unity -perm +111 2>/dev/null | head -1 || true)
           fi
+          if [ -z "$UBIN" ]; then echo "找不到 Unity 可执行文件"; find /Applications -maxdepth 3 -name "*.app" -type d; exit 2; fi
           echo "UBIN=$UBIN"
           ls /Applications | head -20
           echo "=== 许可证服务连通性 ==="
@@ -182,8 +186,8 @@ workflows:
     environment:
       vars:
         HSH_CI_TEXTURE: "0"
-        TJ_VER: "2022.3.62t21"
-        TJ_HASH: "80f75e1f1513"
+        TJ_VER: "2022.3.62f3c1"
+        TJ_HASH: "1623fc0bbb97"
         PRIV: "74b9smzs84-netizen/hshwkxsb-iosyz"
         IPA_NAME: "HeiHuaShenHua-unsigned-normal.ipa"
     cache:
@@ -249,47 +253,65 @@ workflows:
               }
           }
           EOF
-      - name: 05 安装团结引擎与 iOS 模块
+      - name: 05 安装 Unity 中国版与 iOS 模块并写入许可证
         script: |
           set -e
           mkdir -p pkgs
-          TJURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorInstallerArm64/Tuanjie.pkg"
-          IOSURL="https://download.tuanjie.cn/download_tuanjie/$TJ_HASH/MacEditorTargetInstaller/TuanjieSetup-iOS-Support-for-Editor-$TJ_VER.pkg"
+          UNIX="https://download.unitychina.cn/download_unity/$TJ_HASH/MacEditorInstallerArm64/Unity-$TJ_VER.pkg"
+          IOSURL="https://download.unitychina.cn/download_unity/$TJ_HASH/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-$TJ_VER.pkg"
           get() {
             if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
             curl -# -L --retry 5 -C - -o "$2" "$1"
           }
-          get "$TJURL" pkgs/tj.pkg
+          get "$UNIX" pkgs/unity2022.pkg
           get "$IOSURL" pkgs/ios2022.pkg
           ls -lh pkgs
-          sudo installer -pkg pkgs/tj.pkg -target / | tail -2
+          sudo installer -pkg pkgs/unity2022.pkg -target / | tail -2
           sudo installer -pkg pkgs/ios2022.pkg -target / | tail -2
           echo "=== 安装结果 ==="
-          ls -d /Applications/Tuanjie* 2>/dev/null || true
-          find /Applications/Tuanjie -maxdepth 4 -name "Tuanjie.app" 2>/dev/null || true
-          find /Applications/Tuanjie -maxdepth 6 -name "iOSSupport" -type d 2>/dev/null || true
+          ls -d /Applications/Unity/Hub/Editor/* 2>/dev/null || find /Applications -maxdepth 4 -name "Unity.app" -type d
+          echo "=== 写入个人版许可证 ==="
+          sudo mkdir -p "/Library/Application Support/Unity"
+          LICFILE="srcw/${SRC}patches/Unity_lic.ulf.b64"
+          if [ -f "$LICFILE" ]; then echo "来源: 仓库补丁目录"; python3 -c "import base64,sys; open('/tmp/Unity_lic.ulf','wb').write(base64.b64decode(open(sys.argv[1]).read().strip()))" "$LICFILE"; else
+            echo "来源: 环境变量"; printf '%s' "$UNITY_LICENSE_B64" | python3 -c "import base64,sys; open('/tmp/Unity_lic.ulf','wb').write(base64.b64decode(sys.stdin.read().strip()))"; fi
+          wc -c /tmp/Unity_lic.ulf
+          head -c 60 /tmp/Unity_lic.ulf; echo
+          sudo cp /tmp/Unity_lic.ulf "/Library/Application Support/Unity/Unity_lic.ulf"
+          sudo chmod 644 "/Library/Application Support/Unity/Unity_lic.ulf"
+          ls -l "/Library/Application Support/Unity/Unity_lic.ulf"
           df -h /
-      - name: 06 团结引擎构建 Xcode 工程
+      - name: 06 Unity 构建 Xcode 工程
         script: |
           set -e
-          UBIN=$(ls -d /Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null || ls -d /Applications/Tuanjie/Hub/Editor/$TJ_VER/Tuanjie.app/Contents/MacOS/Tuanjie 2>/dev/null)
-          if [ -z "$UBIN" ] || [ ! -x "$UBIN" ]; then
+          UBIN=""
+          for p in "/Applications/Unity/Unity.app/Contents/MacOS/Unity" "/Applications/Unity/Hub/Editor/$TJ_VER/Unity.app/Contents/MacOS/Unity"; do
+            if [ -x "$p" ]; then UBIN="$p"; break; fi
+          done
+          if [ -z "$UBIN" ]; then
             echo "常规路径没有 Unity，搜索中"
-            UBIN=$(find /Applications -maxdepth 7 -type f -name Tuanjie -perm +111 2>/dev/null | head -1)
+            UBIN=$(find /Applications -maxdepth 8 -type f -name Unity -perm +111 2>/dev/null | head -1 || true)
           fi
+          if [ -z "$UBIN" ]; then echo "找不到 Unity 可执行文件"; find /Applications -maxdepth 3 -name "*.app" -type d; exit 2; fi
           echo "UBIN=$UBIN"
           ls /Applications | head -20
+          echo "=== 许可证服务连通性 ==="
+          curl -sS -o /dev/null -w "license.unity.cn %{http_code}\n" --max-time 25 https://license.unity.cn/ || echo "license.unity.cn 不通"
           cd dl/ExportedProject
           set +e
           "$UBIN" -batchmode -nographics -quit \
-            -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
             -projectPath "$PWD" \
             -executeMethod CIBuild.BuildiOS \
             -buildTarget iOS \
             -logFile "$PWD/../unity_build.log"
           RC=$?
           set -e
-          tail -200 "$PWD/../unity_build.log" || true
+          echo "Unity 退出码 $RC"
+          echo "===== 许可证相关日志 ====="
+          grep -iE "licen|entitle|activat|serial|seat|grant|ULF|machine" "$PWD/../unity_build.log" | tail -40 || true
+          echo "===== 日志尾部 ====="
+          tail -150 "$PWD/../unity_build.log" || true
+          ls -la build/iOS 2>/dev/null | head -20 || echo "没有 build/iOS"
           if [ $RC -ne 0 ]; then
             cp dl/unity_build.log ./unity_build_failed.log 2>/dev/null || true
             echo "构建失败，日志已存为 artifact"
