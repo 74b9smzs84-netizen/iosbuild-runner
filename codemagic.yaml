@@ -571,19 +571,21 @@ workflows:
         script: |
           sw_vers
           df -h /
-          for u in https://license.unity.cn/ https://license.unity3d.com/ https://activation.unity3d.com/ https://api.unity.cn/ https://id.unity.cn/; do
-            curl -sS -o /dev/null -w "$u -> %{http_code} (%{time_total}s)\n" --max-time 20 "$u" || echo "$u 不通"
-          done
       - name: 01 下载并安装 Unity 中国版编辑器
         script: |
           set -e
           mkdir -p pkgs
           UNIX="https://download.unitychina.cn/download_unity/$TJ_HASH/MacEditorInstallerArm64/Unity-$TJ_VER.pkg"
-          get() {
-            if [ -f "$2" ] && [ "$(stat -f%z "$2")" -gt 100000000 ]; then echo "命中缓存 $2"; return 0; fi
-            curl -# -L --retry 5 -C - -o "$2" "$1"
-          }
-          get "$UNIX" pkgs/unity2022.pkg
+          WANT=4493534180
+          for i in $(seq 1 40); do
+            HAVE=$(stat -f%z pkgs/unity2022.pkg 2>/dev/null || echo 0)
+            if [ "$HAVE" -eq "$WANT" ]; then echo "已完整 ($HAVE 字节)"; break; fi
+            echo "第 $i 轮：当前 $HAVE / $WANT"
+            curl -L -sS --retry 20 --retry-all-errors --retry-delay 3 -C - -o pkgs/unity2022.pkg "$UNIX" || true
+            sleep 3
+          done
+          HAVE=$(stat -f%z pkgs/unity2022.pkg 2>/dev/null || echo 0)
+          if [ "$HAVE" -ne "$WANT" ]; then echo "下载不完整: $HAVE != $WANT"; exit 1; fi
           ls -lh pkgs
           sudo installer -pkg pkgs/unity2022.pkg -target / | tail -2
           echo "=== 安装结果 ==="
