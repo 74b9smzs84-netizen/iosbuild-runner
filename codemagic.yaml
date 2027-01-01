@@ -883,6 +883,7 @@ workflows:
         REL_TAG: "ci-cache"
         XC_ZIP: "Unity-iPhone-xcode-native.zip"
         IPA_NAME: "HeiHuaShenHua-native-unsigned.ipa"
+        APP_DISPLAY_NAME: "黑神话像素版"
     scripts:
       - name: 00 环境自检
         script: |
@@ -1024,6 +1025,9 @@ workflows:
           rm -rf "$CM_BUILD_DIR/pkg" && mkdir -p "$CM_BUILD_DIR/pkg/Payload"
           cp -R "$APP" "$CM_BUILD_DIR/pkg/Payload/"
           APP_IN_PKG=$(find "$CM_BUILD_DIR/pkg/Payload" -maxdepth 1 -name "*.app" | head -1)
+          # 桌面图标名字按版本区分，两个包能同时装、一眼分得清
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $APP_DISPLAY_NAME" "$APP_IN_PKG/Info.plist" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $APP_DISPLAY_NAME" "$APP_IN_PKG/Info.plist"
           # 未签名包：把所有签名残留清干净，否则部分设备/LiveContainer 会因签名不符直接拒装
           rm -rf "$APP_IN_PKG/_CodeSignature"
           rm -f  "$APP_IN_PKG/embedded.mobileprovision"
@@ -1034,7 +1038,7 @@ workflows:
           test -d "$APP_IN_PKG/Frameworks/UnityFramework.framework" && echo "UnityFramework.framework 在" || echo "警告：没找到 UnityFramework.framework"
           echo "=== Info.plist 关键项 ==="
           plutil -p "$APP_IN_PKG/Info.plist" \
-            | grep -E "CFBundleIdentifier|CFBundleExecutable|MinimumOSVersion|UIDeviceFamily|UISupportedInterfaceOrientations|CFBundleShortVersionString" || true
+            | grep -E "CFBundleIdentifier|CFBundleDisplayName|CFBundleExecutable|MinimumOSVersion|UIDeviceFamily|UISupportedInterfaceOrientations|CFBundleShortVersionString" || true
           echo "=== 体积 ==="
           du -sh "$APP_IN_PKG"
           cd "$CM_BUILD_DIR/pkg"
@@ -1056,6 +1060,7 @@ workflows:
         REL_TAG: "ci-cache"
         XC_ZIP: "Unity-iPhone-xcode-buttons.zip"
         IPA_NAME: "HeiHuaShenHua-buttons-unsigned.ipa"
+        APP_DISPLAY_NAME: "黑神话像素版·按键"
     scripts:
       - name: 00 环境自检
         script: |
@@ -1197,6 +1202,9 @@ workflows:
           rm -rf "$CM_BUILD_DIR/pkg" && mkdir -p "$CM_BUILD_DIR/pkg/Payload"
           cp -R "$APP" "$CM_BUILD_DIR/pkg/Payload/"
           APP_IN_PKG=$(find "$CM_BUILD_DIR/pkg/Payload" -maxdepth 1 -name "*.app" | head -1)
+          # 桌面图标名字按版本区分，两个包能同时装、一眼分得清
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $APP_DISPLAY_NAME" "$APP_IN_PKG/Info.plist" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $APP_DISPLAY_NAME" "$APP_IN_PKG/Info.plist"
           # 未签名包：把所有签名残留清干净，否则部分设备/LiveContainer 会因签名不符直接拒装
           rm -rf "$APP_IN_PKG/_CodeSignature"
           rm -f  "$APP_IN_PKG/embedded.mobileprovision"
@@ -1207,7 +1215,7 @@ workflows:
           test -d "$APP_IN_PKG/Frameworks/UnityFramework.framework" && echo "UnityFramework.framework 在" || echo "警告：没找到 UnityFramework.framework"
           echo "=== Info.plist 关键项 ==="
           plutil -p "$APP_IN_PKG/Info.plist" \
-            | grep -E "CFBundleIdentifier|CFBundleExecutable|MinimumOSVersion|UIDeviceFamily|UISupportedInterfaceOrientations|CFBundleShortVersionString" || true
+            | grep -E "CFBundleIdentifier|CFBundleDisplayName|CFBundleExecutable|MinimumOSVersion|UIDeviceFamily|UISupportedInterfaceOrientations|CFBundleShortVersionString" || true
           echo "=== 体积 ==="
           du -sh "$APP_IN_PKG"
           cd "$CM_BUILD_DIR/pkg"
