@@ -872,8 +872,8 @@ workflows:
   # 不需要任何 Unity 许可证，实测走 Code Signing 全关的无签名归档
   # 依赖：公开 Release ci-cache 里已上传 Unity-iPhone-xcode.zip
   # ============================================================
-  ipa-xc:
-    name: iOS 无签名 ipa（只跑 xcodebuild / Xcode 16.4）
+  ipa-native:
+    name: iOS 未签名 ipa · 原生键位（法术走游戏自带轮盘）
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -881,8 +881,181 @@ workflows:
       vars:
         GH_REPO: "74b9smzs84-netizen/iosbuild-runner"
         REL_TAG: "ci-cache"
-        XC_ZIP: "Unity-iPhone-xcode.zip"
-        IPA_NAME: "HeiHuaShenHua-unsigned-astc.ipa"
+        XC_ZIP: "Unity-iPhone-xcode-native.zip"
+        IPA_NAME: "HeiHuaShenHua-native-unsigned.ipa"
+    scripts:
+      - name: 00 环境自检
+        script: |
+          set -eo pipefail
+          xcodebuild -version
+          xcode-select -p
+          sw_vers
+          xcrun --find metal || true
+          xcrun metal --version 2>&1 | head -2 || true
+      - name: 01 下载并解开 Xcode 工程
+        script: |
+          set -eo pipefail
+          mkdir -p xc && cd xc
+          URL="https://github.com/$GH_REPO/releases/download/$REL_TAG/$XC_ZIP"
+          echo "下载 $URL"
+          curl -fL --retry 5 --retry-delay 5 -o xc.zip "$URL"
+          ls -lh xc.zip
+          unzip -q xc.zip
+          # 兼容"压缩包里还套了一层目录"的情况
+          ROOT=$(dirname "$(find . -maxdepth 3 -name 'Unity-iPhone.xcodeproj' -print | head -1)")
+          echo "工程根目录: $ROOT"
+          test -n "$ROOT"
+          echo "$ROOT" > ../XCROOT
+      - name: 02 修可执行位与工程完整性
+        script: |
+          set -eo pipefail
+          ROOT=$(cat XCROOT)
+          cd "xc/$ROOT"
+          find . -name "*.sh" -print0 | xargs -0 -r chmod +x
+          chmod -R u+rwX .
+          echo "=== 顶层内容 ==="
+          ls
+          echo "=== 可用 scheme ==="
+          xcodebuild -list -project Unity-iPhone.xcodeproj
+          echo "=== IL2CPP 产物是否在 ==="
+          ls -d Classes Libraries Data 2>/dev/null || true
+      - name: 03 归档（全关签名，含 IL2CPP 路径自动修复）
+        script: |
+          set -eo pipefail
+          ROOT=$(cat XCROOT)
+          cd "xc/$ROOT"
+          LOG="$CM_BUILD_DIR/xcodebuild.log"
+          : > "$LOG"
+
+          SCHEME="Unity-iPhone"
+          if ! xcodebuild -list -project Unity-iPhone.xcodeproj | grep -q "Unity-iPhone"; then
+            SCHEME=$(xcodebuild -list -project Unity-iPhone.xcodeproj \
+              | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
+          fi
+          echo "使用 scheme: $SCHEME"
+
+          CMD=(xcodebuild
+            -project Unity-iPhone.xcodeproj
+            -scheme "$SCHEME"
+            -configuration Release
+            -sdk iphoneos
+            -destination generic/platform=iOS
+            -archivePath "$CM_BUILD_DIR/build/app.xcarchive"
+            ARCHS=arm64
+            ONLY_ACTIVE_ARCH=NO
+            ENABLE_BITCODE=NO
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=
+            EXPANDED_CODE_SIGN_IDENTITY=
+            DEVELOPMENT_TEAM=
+            PROVISIONING_PROFILE_SPECIFIER=)
+
+          set +e
+          "${CMD[@]}" clean archive > b1.log 2>&1
+          RC=$?
+          set -e
+          tail -60 b1.log
+          cat b1.log >> "$LOG"
+
+          # ---- 失败诊断与自动修复 ----
+          if [ "$RC" -ne 0 ]; then
+            echo "=== 第一次归档失败，检查原因 ==="
+            # 已知问题（Unity 2022/2023 + Xcode 15/16）：GameAssembly 的 IL2CPP 找不到。
+            # 报错形如 .../Il2CppOutputProject/IL2CPP/build/deploy_arm64/il2cpp: No such file
+            # 或 .../buildstate/.../il2cpp: No such file。
+            # 社区修法：把工程里的 Il2CppOutputProject / Libraries 软链到"该存在却没存在"的目录。
+            if grep -qE "il2cpp: No such file" b1.log; then
+              echo "命中已知问题：IL2CPP 可执行/目录缺失"
+              MISS=$(grep -oE '/[^ "]*il2cpp[^ "]*' b1.log | head -1)
+              MISS=${MISS%:}
+              echo "日志里的缺失路径：$MISS"
+              CONTAINER=""
+              if [ -n "$MISS" ]; then
+                case "$MISS" in
+                  */Il2CppOutputProject/*) CONTAINER=$(printf '%s' "$MISS" | sed -E 's#^(.*)/Il2CppOutputProject/.*#\1#') ;;
+                  */buildstate/*)          CONTAINER=$(printf '%s' "$MISS" | sed -E 's#^(.*/buildstate)/.*#\1#') ;;
+                esac
+              fi
+              if [ -n "$CONTAINER" ]; then
+                echo "目标容器目录：$CONTAINER"
+                if mkdir -p "$CONTAINER" 2>/dev/null; then
+                  for d in Il2CppOutputProject Libraries; do
+                    SRC=""
+                    if [ -d "$PWD/$d" ]; then SRC="$PWD/$d"; fi
+                    if [ -z "$SRC" ] && [ -d "$PWD/../$d" ]; then SRC="$PWD/../$d"; fi
+                    if [ -z "$SRC" ]; then echo "工程里没有 $d，跳过"; continue; fi
+                    if [ -e "$CONTAINER/$d" ]; then
+                      echo "$CONTAINER/$d 已存在，跳过"
+                    else
+                      ln -s "$SRC" "$CONTAINER/$d" && echo "已建软链 $CONTAINER/$d -> $SRC" || echo "建软链失败：$CONTAINER/$d"
+                    fi
+                  done
+                  echo "=== 修复后重试（不 clean）==="
+                  set +e
+                  "${CMD[@]}" archive > b2.log 2>&1
+                  RC=$?
+                  set -e
+                  tail -60 b2.log
+                  cat b2.log >> "$LOG"
+                else
+                  echo "无法创建 $CONTAINER（可能无权限），跳过自动修复"
+                fi
+              else
+                echo "没能从日志推算出容器目录，跳过自动修复"
+              fi
+            fi
+            if grep -q "branch out of range" b1.log; then
+              echo "命中 ARM64 分支超出范围：需要把 IL2CPP 代码生成改成「优化体积」后重出"
+            fi
+            if [ "$RC" -ne 0 ]; then
+              echo "=== 归档仍然失败，下面是最关键的错误行 ==="
+              grep -E "error:|Error Domain|failed with" "$LOG" | tail -30 || true
+            fi
+          fi
+
+          grep -q "\*\* ARCHIVE SUCCEEDED \*\*" "$LOG"
+      - name: 04 封装未签名 ipa
+        script: |
+          set -eo pipefail
+          APP=$(find "$CM_BUILD_DIR/build/app.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          echo "app: $APP"
+          test -n "$APP"
+          rm -rf "$CM_BUILD_DIR/pkg" && mkdir -p "$CM_BUILD_DIR/pkg/Payload"
+          cp -R "$APP" "$CM_BUILD_DIR/pkg/Payload/"
+          APP_IN_PKG=$(find "$CM_BUILD_DIR/pkg/Payload" -maxdepth 1 -name "*.app" | head -1)
+          # 未签名包：把所有签名残留清干净，否则部分设备/LiveContainer 会因签名不符直接拒装
+          rm -rf "$APP_IN_PKG/_CodeSignature"
+          rm -f  "$APP_IN_PKG/embedded.mobileprovision"
+          find "$APP_IN_PKG" -name "_CodeSignature" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$APP_IN_PKG" -name "embedded.mobileprovision" -type f -delete 2>/dev/null || true
+          echo "=== 关键可执行文件 ==="
+          ls -l "$APP_IN_PKG/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_IN_PKG/Info.plist" 2>/dev/null || echo App)" || true
+          test -d "$APP_IN_PKG/Frameworks/UnityFramework.framework" && echo "UnityFramework.framework 在" || echo "警告：没找到 UnityFramework.framework"
+          echo "=== Info.plist 关键项 ==="
+          plutil -p "$APP_IN_PKG/Info.plist" \
+            | grep -E "CFBundleIdentifier|CFBundleExecutable|MinimumOSVersion|UIDeviceFamily|UISupportedInterfaceOrientations|CFBundleShortVersionString" || true
+          echo "=== 体积 ==="
+          du -sh "$APP_IN_PKG"
+          cd "$CM_BUILD_DIR/pkg"
+          zip -qry "$CM_BUILD_DIR/build/$IPA_NAME" Payload
+          ls -lh "$CM_BUILD_DIR/build/$IPA_NAME"
+          md5sum "$CM_BUILD_DIR/build/$IPA_NAME" || md5 -r "$CM_BUILD_DIR/build/$IPA_NAME"
+    artifacts:
+      - build/*.ipa
+      - xcodebuild.log
+
+  ipa-buttons:
+    name: iOS 未签名 ipa · 原生键位 + 4 个法术按钮
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: 16.4                 # 钉住：Xcode 26 起 Metal 工具链被拆出，需额外下载，16.4 自带
+      vars:
+        GH_REPO: "74b9smzs84-netizen/iosbuild-runner"
+        REL_TAG: "ci-cache"
+        XC_ZIP: "Unity-iPhone-xcode-buttons.zip"
+        IPA_NAME: "HeiHuaShenHua-buttons-unsigned.ipa"
     scripts:
       - name: 00 环境自检
         script: |
