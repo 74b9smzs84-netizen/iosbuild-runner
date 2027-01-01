@@ -919,30 +919,97 @@ workflows:
           xcodebuild -list -project Unity-iPhone.xcodeproj
           echo "=== IL2CPP 产物是否在 ==="
           ls -d Classes Libraries Data 2>/dev/null || true
-      - name: 03 归档（全关签名）
+      - name: 03 归档（全关签名，含 IL2CPP 路径自动修复）
         script: |
           set -eo pipefail
           ROOT=$(cat XCROOT)
           cd "xc/$ROOT"
+          LOG="$CM_BUILD_DIR/xcodebuild.log"
+          : > "$LOG"
+
           SCHEME="Unity-iPhone"
           if ! xcodebuild -list -project Unity-iPhone.xcodeproj | grep -q "Unity-iPhone"; then
             SCHEME=$(xcodebuild -list -project Unity-iPhone.xcodeproj \
               | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
           fi
           echo "使用 scheme: $SCHEME"
-          xcodebuild \
-            -project Unity-iPhone.xcodeproj \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -archivePath "$CM_BUILD_DIR/build/app.xcarchive" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" EXPANDED_CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
-            clean archive 2>&1 | tee "$CM_BUILD_DIR/xcodebuild.log" | tail -80
-          grep -q "\*\* ARCHIVE SUCCEEDED \*\*" "$CM_BUILD_DIR/xcodebuild.log"
+
+          CMD=(xcodebuild
+            -project Unity-iPhone.xcodeproj
+            -scheme "$SCHEME"
+            -configuration Release
+            -sdk iphoneos
+            -destination generic/platform=iOS
+            -archivePath "$CM_BUILD_DIR/build/app.xcarchive"
+            ARCHS=arm64
+            ONLY_ACTIVE_ARCH=NO
+            ENABLE_BITCODE=NO
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=
+            EXPANDED_CODE_SIGN_IDENTITY=
+            DEVELOPMENT_TEAM=
+            PROVISIONING_PROFILE_SPECIFIER=)
+
+          set +e
+          "${CMD[@]}" clean archive > b1.log 2>&1
+          RC=$?
+          set -e
+          tail -60 b1.log
+          cat b1.log >> "$LOG"
+
+          # ---- 失败诊断与自动修复 ----
+          if [ "$RC" -ne 0 ]; then
+            echo "=== 第一次归档失败，检查原因 ==="
+            if grep -q "buildstate.*il2cpp: No such file" b1.log; then
+              echo "命中已知问题：Xcode 新版下 GameAssembly 的 IL2CPP 软链缺失"
+              MISS=$(grep -oE '/[^ "]*/buildstate/[^ "]*il2cpp[^ "]*' b1.log | head -1)
+              MISS=${MISS%:}
+              echo "日志里的缺失路径：$MISS"
+              if [ -n "$MISS" ]; then
+                BASE=$(printf '%s' "$MISS" | sed -E 's#/buildstate/.*#/buildstate#')
+                echo "推算 buildstate 目录：$BASE"
+                if mkdir -p "$BASE" 2>/dev/null; then
+                  echo "buildstate 目录就绪"
+                else
+                  echo "无法创建 $BASE（可能无权限），跳过自动修复"
+                  BASE=""
+                fi
+              fi
+              if [ -n "${BASE:-}" ]; then
+                for d in Il2CppOutputProject Libraries; do
+                  SRC=""
+                  if [ -d "$PWD/$d" ]; then SRC="$PWD/$d"; fi
+                  if [ -z "$SRC" ] && [ -d "$PWD/../$d" ]; then SRC="$PWD/../$d"; fi
+                  if [ -n "$SRC" ]; then
+                    if [ ! -e "$BASE/$d" ]; then
+                      ln -s "$SRC" "$BASE/$d" && echo "已建软链 $d -> $SRC" || echo "建软链失败：$d"
+                    else
+                      echo "$d 已存在，跳过"
+                    fi
+                  else
+                    echo "工程里没有 $d，跳过"
+                  fi
+                done
+                echo "=== 修复后重试（不 clean）==="
+                set +e
+                "${CMD[@]}" archive > b2.log 2>&1
+                RC=$?
+                set -e
+                tail -60 b2.log
+                cat b2.log >> "$LOG"
+              fi
+            fi
+            if grep -q "branch out of range" b1.log; then
+              echo "命中 ARM64 分支超出范围：需要把 IL2CPP 代码生成改成「优化体积」后重出"
+            fi
+            if [ "$RC" -ne 0 ]; then
+              echo "=== 归档仍然失败，下面是最关键的错误行 ==="
+              grep -E "error:|Error Domain|failed with" "$LOG" | tail -30 || true
+            fi
+          fi
+
+          grep -q "\*\* ARCHIVE SUCCEEDED \*\*" "$LOG"
       - name: 04 封装未签名 ipa
         script: |
           set -eo pipefail
